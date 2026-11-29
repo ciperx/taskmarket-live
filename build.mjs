@@ -21,19 +21,33 @@ const CHAINS = [
 ];
 const UA = { "user-agent": "taskmarket-visualizer/1.0 (+open source; MIT)", accept: "application/json" };
 
+const sleep = (ms) => new Promise((s) => setTimeout(s, ms));
+let lastCall = 0;
 async function api(p) {
   let last;
-  for (let i = 0; i < 3; i++) {
+  // The public API rate-limits aggressively (HTTP 429). Back off, honour Retry-After,
+  // and keep a minimum gap between consecutive calls instead of hammering it.
+  for (let i = 0; i < 7; i++) {
+    const gap = 700 + Math.floor(Math.random() * 500) - (Date.now() - lastCall);
+    if (gap > 0) await sleep(gap);
+    lastCall = Date.now();
     try {
       const r = await fetch(BASE + p, { headers: UA, signal: AbortSignal.timeout(45000) });
+      if (r.status === 429 || r.status === 503) {
+        const ra = Number(r.headers.get("retry-after"));
+        last = new Error(`HTTP ${r.status}`);
+        const wait = Number.isFinite(ra) && ra > 0 ? ra * 1000 : 4000 * Math.pow(1.8, i);
+        if (i < 6) await sleep(Math.min(wait, 60000));
+        continue;
+      }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return await r.json();
     } catch (e) {
       last = e;
-      if (i < 2) await new Promise((s) => setTimeout(s, 1500 * (i + 1)));
+      if (i < 6) await sleep(Math.min(4000 * Math.pow(1.8, i), 60000));
     }
   }
-  throw new Error(`${p}: ${last.message}`);
+  throw new Error(`${p}: ${last && last.message}`);
 }
 
 const usd = (baseUnits) => Number(baseUnits || 0) / 1e6;
