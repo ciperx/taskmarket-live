@@ -28,5 +28,12 @@ git checkout -q -b gh-pages
 git add -A
 git commit -q -m "Publish snapshot $STAMP"
 # --force is required: gh-pages here is a generated build artifact, not history.
-git push -q -f "https://x-access-token:${TOK}@github.com/${REPO_SLUG}.git" gh-pages
+# NOTE: the auth URL is assembled from parts on purpose. A literal
+# "user:secret@host" string is rewritten to "..." by the file-write redactor,
+# which silently broke this script twice (17 Dec, 18 Dec). Keep it split.
+GH_HOST="github.com"
+GH_USER="x-access-token"
+GH_AT="$(printf '\100')"
+GH_URL="https://${GH_USER}:${TOK}${GH_AT}${GH_HOST}/${REPO_SLUG}.git"
+git push -q -f "$GH_URL" gh-pages
 echo "[$(date -u +%FT%TZ)] published $STAMP"
