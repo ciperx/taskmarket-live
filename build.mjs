@@ -27,8 +27,8 @@ async function api(p) {
   let last;
   // The public API rate-limits aggressively (HTTP 429). Back off, honour Retry-After,
   // and keep a minimum gap between consecutive calls instead of hammering it.
-  for (let i = 0; i < 7; i++) {
-    const gap = 700 + Math.floor(Math.random() * 500) - (Date.now() - lastCall);
+  for (let i = 0; i < 9; i++) {
+    const gap = 1100 + Math.floor(Math.random() * 500) - (Date.now() - lastCall);
     if (gap > 0) await sleep(gap);
     lastCall = Date.now();
     try {
@@ -37,14 +37,14 @@ async function api(p) {
         const ra = Number(r.headers.get("retry-after"));
         last = new Error(`HTTP ${r.status}`);
         const wait = Number.isFinite(ra) && ra > 0 ? ra * 1000 : 4000 * Math.pow(1.8, i);
-        if (i < 6) await sleep(Math.min(wait, 60000));
+        if (i < 8) await sleep(Math.min(wait, 60000));
         continue;
       }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return await r.json();
     } catch (e) {
       last = e;
-      if (i < 6) await sleep(Math.min(4000 * Math.pow(1.8, i), 60000));
+      if (i < 8) await sleep(Math.min(4000 * Math.pow(1.8, i), 60000));
     }
   }
   throw new Error(`${p}: ${last && last.message}`);
@@ -155,20 +155,20 @@ function openWindow(tasks) {
 async function main() {
   const now = new Date();
 
-  // platform-wide, chainId ignored by the API on these four
-  const [ts7, ts30, tsAll, breakdowns, heatMode, heatHour, feed] = await Promise.all([
-    api("/api/stats/platform-time-series?range=7d&bucket=day"),
-    api("/api/stats/platform-time-series?range=30d&bucket=day"),
-    api("/api/stats/platform-time-series?range=all&bucket=week"),
-    api("/api/stats/breakdowns"),
-    api("/api/stats/activity-heatmap?range=30d&dimension=mode"),
-    api("/api/stats/activity-heatmap?range=30d&dimension=hourOfWeek"),
-    api("/api/stats/activity-feed?limit=40"),
-  ]);
+  // platform-wide, chainId ignored by the API on these four.
+  // Serialized on purpose: firing these 7 in parallel trips the public API's burst
+  // limiter (measured 2026-12-26: Promise.all -> HTTP 429, whole build fails).
+  const ts7 = await api("/api/stats/platform-time-series?range=7d&bucket=day");
+  const ts30 = await api("/api/stats/platform-time-series?range=30d&bucket=day");
+  const tsAll = await api("/api/stats/platform-time-series?range=all&bucket=week");
+  const breakdowns = await api("/api/stats/breakdowns");
+  const heatMode = await api("/api/stats/activity-heatmap?range=30d&dimension=mode");
+  const heatHour = await api("/api/stats/activity-heatmap?range=30d&dimension=hourOfWeek");
+  const feed = await api("/api/stats/activity-feed?limit=40");
 
   const chains = [];
   for (const c of CHAINS) {
-    const [stats, tasks] = await Promise.all([api(`/api/market/stats?chainId=${c.id}`), allTasks(c.id)]);
+    const [stats, tasks] = [await api(`/api/market/stats?chainId=${c.id}`), await allTasks(c.id)];
     chains.push({
       ...c, stats, taskCount: tasks.length,
       posted: postedByDay(tasks),
